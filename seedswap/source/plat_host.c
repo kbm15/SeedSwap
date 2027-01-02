@@ -502,6 +502,18 @@ int save_extend(const Uid *uid, int64_t data, int64_t journal) {
     return 0;
 }
 
+int save_thumb_clear(const Uid *uid) {
+    if (!g_allowed_set || memcmp(g_allowed.b, uid->b, 16)) { snprintf(g_err, sizeof(g_err), "refused: not the play user's save"); return -1; }
+    if (g_save_open) { snprintf(g_err, sizeof(g_err), "the save is open"); return -1; }
+    char h[33], p[600];
+    for (int i = 0; i < 16; i++) snprintf(h + i * 2, 3, "%02x", uid->b[i]);
+    snprintf(p, sizeof(p), "%s/%s.thumbnail", saves_root(), h);
+    struct stat st;
+    if (stat(p, &st) != 0) return 0;
+    if (unlink(p) != 0) { snprintf(g_err, sizeof(g_err), "remove %s: %s", p, strerror(errno)); return -1; }
+    return 1;
+}
+
 static int save_room_for(int64_t size) {
     int64_t d, j;
     if (save_get_size(&g_mounted, &d, &j) != 0) return 0;

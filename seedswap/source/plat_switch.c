@@ -6,6 +6,7 @@
 #include "titleinfo.h"
 #include "util.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -519,6 +520,110 @@ int save_extend(const Uid *uid, int64_t data, int64_t journal) {
     Result rc = fsExtendSaveDataFileSystem(FsSaveDataSpaceId_User, id, data, journal);
     if (R_FAILED(rc)) { set_err("ExtendSaveData", rc); return -1; }
     return 0;
+}
+
+int save_thumb_clear(const Uid *uid) {
+    if (never_open(uid)) { snprintf(g_err, sizeof(g_err), "refused: not the play user's save"); return -1; }
+    if (g_save_open) { snprintf(g_err, sizeof(g_err), "the save is open"); return -1; }
+    FsSaveDataAttribute attr = {0};
+    attr.application_id = g_title;
+    memcpy(&attr.uid, uid->b, 16);
+    attr.save_data_type = FsSaveDataType_Account;
+    const struct {
+        u8 space_id;
+        u8 pad[3];
+        u32 meta_type;
+        FsSaveDataAttribute attr;
+    } in = {FsSaveDataSpaceId_User, {0}, FsSaveDataMetaType_Thumbnail, attr};
+    _Static_assert(sizeof(in) == 0x48, "OpenSaveDataMetaFile input size");
+    _Static_assert(offsetof(__typeof__(in), attr) == 0x08, "OpenSaveDataMetaFile attr offset");
+
+    char hex[33];
+    uid_hex(uid, hex);
+    FsFile f;
+    memset(&f, 0, sizeof(f));
+    Service *fsp = fsGetServiceSession();
+    serviceAssumeDomain(fsp);
+    Result rc = serviceDispatchIn(fsp, 80, in,
+        .out_num_objects = 1,
+        .out_objects = &f.s);
+    if (rc == MAKERESULT(2, 1)) {
+        app_log("clear save thumbnail: %016llx / %.8s has no thumbnail meta file", (unsigned long long)g_title, hex);
+        return 0;
+    }
+    if (R_FAILED(rc)) {
+        app_log("clear save thumbnail: OpenSaveDataMetaFile failed (0x%x) for %016llx / %.8s",
+                (unsigned)rc, (unsigned long long)g_title, hex);
+        set_err("open save thumbnail", rc);
+        return -1;
+    }
+
+    s64 size = 0;
+    rc = fsFileGetSize(&f, &size);
+    if (R_FAILED(rc)) {
+        fsFileClose(&f);
+        set_err("read save thumbnail size", rc);
+        return -1;
+    }
+    if (size == 0) {
+        fsFileClose(&f);
+        app_log("clear save thumbnail: %016llx / %.8s thumbnail is already empty", (unsigned long long)g_title, hex);
+        return 0;
+    }
+    if (size < 0 || size > (2 << 20)) {
+        fsFileClose(&f);
+        snprintf(g_err, sizeof(g_err), "unexpected save thumbnail size (%lld bytes)", (long long)size);
+        return -1;
+    }
+
+    static uint8_t buf[16384];
+    bool any = false;
+    for (s64 off = 0; off < size && !any; ) {
+        size_t chunk = (size_t)(size - off < (s64)sizeof(buf) ? size - off : (s64)sizeof(buf));
+        u64 got = 0;
+        rc = fsFileRead(&f, off, buf, chunk, FsReadOption_None, &got);
+        if (R_FAILED(rc) || got != chunk) {
+            fsFileClose(&f);
+            if (R_FAILED(rc)) set_err("read save thumbnail", rc);
+            else snprintf(g_err, sizeof(g_err), "short read on save thumbnail");
+            return -1;
+        }
+        for (size_t i = 0; i < chunk; i++) {
+            if (buf[i]) { any = true; break; }
+        }
+        off += (s64)chunk;
+    }
+    if (!any) {
+        fsFileClose(&f);
+        app_log("clear save thumbnail: %016llx / %.8s thumbnail is already cleared (%lld bytes)",
+                (unsigned long long)g_title, hex, (long long)size);
+        return 0;
+    }
+
+    memset(buf, 0, sizeof(buf));
+    for (s64 off = 0; off < size; ) {
+        size_t chunk = (size_t)(size - off < (s64)sizeof(buf) ? size - off : (s64)sizeof(buf));
+        rc = fsFileWrite(&f, off, buf, chunk, FsWriteOption_None);
+        if (R_FAILED(rc)) {
+            fsFileClose(&f);
+            app_log("clear save thumbnail: write failed (0x%x) for %016llx / %.8s",
+                    (unsigned)rc, (unsigned long long)g_title, hex);
+            set_err("clear save thumbnail", rc);
+            return -1;
+        }
+        off += (s64)chunk;
+    }
+    rc = fsFileFlush(&f);
+    fsFileClose(&f);
+    if (R_FAILED(rc)) {
+        app_log("clear save thumbnail: flush failed (0x%x) for %016llx / %.8s",
+                (unsigned)rc, (unsigned long long)g_title, hex);
+        set_err("flush save thumbnail", rc);
+        return -1;
+    }
+    app_log("clear save thumbnail: %016llx / %.8s cleared (%lld bytes)",
+            (unsigned long long)g_title, hex, (long long)size);
+    return 1;
 }
 
 int user_list_all(Uid *out, int max) {

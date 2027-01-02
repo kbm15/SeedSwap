@@ -97,6 +97,7 @@ uint64_t lib_unknown_program(const Library *L, int idx);
 bool lib_link_unknown(Library *L, int idx, int gi, char *err, size_t errn);
 bool saves_backup_now(Library *L, const char *why, ProgressFn cb, char *err, size_t errn);
 bool saves_restore(Library *L, int backup, ProgressFn cb, char *err, size_t errn);
+int saves_clear_thumbnail(Library *L, char *err, size_t errn);
 bool uid_protected(const Uid *u);
 bool lib_compat_wanted(const Library *L, int idx);
 bool lib_compat(Library *L, int idx, bool apply, ProgressFn cb, char *err, size_t errn);

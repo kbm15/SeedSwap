@@ -53,7 +53,7 @@ typedef enum {
     ACT_NONE, ACT_SWITCH, ACT_BACKUP, ACT_RESTORE, ACT_COMPAT, ACT_COMPAT_REVERT, ACT_DLC_ADD, ACT_DLC_REMOVE, ACT_CONVERT,
     ACT_DELETE_DUMPS, ACT_SET_USER, ACT_ADD_HOST, ACT_REMOVE_HOST, ACT_MOVE, ACT_HOME_ADD, ACT_HOME_REMOVE, ACT_HOME_MOVE,
     ACT_HOME_CLEAN, ACT_HOME_DLC, ACT_HOME_UPDATE_PROMPT, ACT_HOME_RESTORE_LIST, ACT_HOME_REPAIR, ACT_MODS_APPLY,
-    ACT_DELETE_GAME, ACT_ADOPT, ACT_LINK, ACT_MTP_STOP
+    ACT_DELETE_GAME, ACT_ADOPT, ACT_LINK, ACT_MTP_STOP, ACT_CLEAR_THUMB
 } Action;
 
 
@@ -942,6 +942,7 @@ static void draw_dialog(void) {
                        : U.act == ACT_HOME_RESTORE_LIST ? "Undo"
                        : U.act == ACT_HOME_REPAIR ? "Repair"
                        : U.act == ACT_MTP_STOP ? "Stop"
+                       : U.act == ACT_CLEAR_THUMB ? "Clear"
                        : U.act == ACT_DELETE_DUMPS || U.act == ACT_DELETE_GAME || U.act == ACT_HOME_CLEAN ? "Delete"
                        : U.act == ACT_SET_USER ? "Choose"
                        : U.act == ACT_REMOVE_HOST ? "Remove"
@@ -1437,6 +1438,15 @@ static void run_action(void) {
         reload();
         if (ok) message(C_ACCENT, "Backed up", "Saved to SD:%s.", BACKUPS_DIR);
         else message(C_BAD, "Backup failed", "%s", err);
+        break;
+    }
+    case ACT_CLEAR_THUMB: {
+        int r = saves_clear_thumbnail(L, err, sizeof(err));
+        if (r > 0) message(C_ACCENT, "Save picture cleared", "%s's %s save picture is cleared. The save files weren't "
+                           "changed.", L->play_user_name, lib_host(L)->name);
+        else if (r == 0) message(C_DIM, "No save picture", "%s's %s save has no picture to clear.",
+                                 L->play_user_name, lib_host(L)->name);
+        else message(C_BAD, "Couldn't clear picture", "%s", err);
         break;
     }
     case ACT_RESTORE: {
@@ -3972,8 +3982,8 @@ void ui_draw(void) {
     }
     case TAB_SAVES: {
         draw_saves();
-        Hint h[] = {{"A", "Restore"}, {"X", "Back up now"}, {"Y", "Play user"}, {"LR", "Pages"}, {"+", "Exit"}};
-        draw_footer(h, 5);
+        Hint h[] = {{"A", "Restore"}, {"X", "Back up now"}, {"-", "Clear picture"}, {"Y", "Play user"}, {"LR", "Pages"}, {"+", "Exit"}};
+        draw_footer(h, 6);
         break;
     }
     case TAB_MODS: {
@@ -4559,6 +4569,17 @@ bool ui_input(uint64_t b) {
             message(C_WARN, "No play user", "Press Y to choose who plays first.");
         } else if ((b & BTN_X)) {
             message(C_WARN, "Nothing to back up", "%s has no %s save yet.", U.lib.play_user_name, lib_host(&U.lib)->name);
+        } else if ((b & BTN_MINUS) && !U.lib.play_user_set) {
+            message(C_WARN, "No play user", "Press Y to choose who plays first.");
+        } else if ((b & BTN_MINUS) && !U.lib.play_user_has_save) {
+            message(C_WARN, "No save yet", "%s has no %s save yet.", U.lib.play_user_name, lib_host(&U.lib)->name);
+        } else if ((b & BTN_MINUS)) {
+            U.dlg = DLG_CONFIRM;
+            U.act = ACT_CLEAR_THUMB;
+            U.dlg_color = C_WARN;
+            snprintf(U.dlg_title, sizeof(U.dlg_title), "Clear %s's save picture?", U.lib.play_user_name);
+            snprintf(U.dlg_body, sizeof(U.dlg_body), "Clears the picture shown for %s when starting %s. The save "
+                     "files themselves aren't changed.", U.lib.play_user_name, lib_host(&U.lib)->name);
         } else if ((b & BTN_A) && U.lib.backup_count && !U.lib.play_user_set) {
             message(C_WARN, "No play user", "Press Y to choose who plays first.");
         } else if ((b & BTN_A) && U.lib.backup_count) {

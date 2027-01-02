@@ -1394,6 +1394,15 @@ bool saves_backup_now(Library *L, const char *why, ProgressFn cb, char *err, siz
     return ok;
 }
 
+int saves_clear_thumbnail(Library *L, char *err, size_t errn) {
+    if (!L->play_user_set) { snprintf(err, errn, "No play user is chosen (Saves tab, Y)."); return -1; }
+    if (uid_protected(&L->play_user)) { snprintf(err, errn, "refused: protected user"); return -1; }
+    if (!L->play_user_has_save) { snprintf(err, errn, "The play user has no %s save.", lib_host(L)->name); return -1; }
+    int r = save_thumb_clear(&L->play_user);
+    if (r < 0) fail(err, errn, "clear the save picture");
+    return r;
+}
+
 bool saves_restore(Library *L, int bi, ProgressFn cb, char *err, size_t errn) {
     if (bi < 0 || bi >= L->backup_count) return false;
     char src[256], safety[256];
